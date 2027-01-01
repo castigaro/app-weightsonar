@@ -36,7 +36,7 @@ class SettingsActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        ProviderSettingsController(this, binding.providerSettings, ModelSet.AKTUELL)
+        ProviderSettingsController(this, binding.providerSettings, ModelSet.CURRENT)
 
         catalogAdapter = TwoLineAdapter(
             onClick = { entry -> showCatalogDialog(entry) },

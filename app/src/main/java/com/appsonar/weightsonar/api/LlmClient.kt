@@ -44,7 +44,7 @@ object LlmClient {
         userText: String,
         imageBase64: String? = null,
     ): String {
-        val config = ProviderSettings.activeConfig(context, ModelSet.AKTUELL)
+        val config = ProviderSettings.activeConfig(context, ModelSet.CURRENT)
             ?: throw ApiException("Kein aktiver API-Key — in den Einstellungen hinterlegen oder aktivieren.")
         return try {
             if (config.provider == ProviderSettings.PROVIDER_OPENAI) {
@@ -55,14 +55,14 @@ object LlmClient {
         } catch (e: ApiException) {
             throw e
         } catch (e: IOException) {
-            throw netzfehler(e)
+            throw networkError(e)
         }
     }
 
-    /** Netzfehler im Klartext — die Oberfläche zeigt die Meldung direkt an. */
-    private fun netzfehler(e: IOException) = ApiException(
+    /** Netzfehler im Klartext – die Oberfläche zeigt die Meldung direkt an. */
+    private fun networkError(e: IOException) = ApiException(
         when (e) {
-            is java.net.UnknownHostException -> "Keine Internetverbindung — der KI-Dienst ist nicht erreichbar."
+            is java.net.UnknownHostException -> "Keine Internetverbindung – der KI-Dienst ist nicht erreichbar."
             is java.net.SocketTimeoutException -> "Die KI hat nicht rechtzeitig geantwortet (Zeitüberschreitung)."
             else -> "Die Verbindung zum KI-Dienst ist abgebrochen."
         },

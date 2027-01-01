@@ -71,13 +71,13 @@ class LlmClientTest {
 
     private fun anfrage(): String = LlmClient.request(context, "System", "Frage")
 
-    private fun fehler(): String {
+    private fun errorMessage(): String {
         val e = runCatching { anfrage() }.exceptionOrNull()
         assertTrue("war: $e", e is LlmClient.ApiException)
         return e!!.message!!
     }
 
-    private fun gesendet() = JSONObject(server.takeRequest().body.readUtf8())
+    private fun sentBody() = JSONObject(server.takeRequest().body.readUtf8())
 
     @Test
     fun `Sonnet 5 fragt ohne Denkphase an`() {
@@ -86,7 +86,7 @@ class LlmClientTest {
 
         assertEquals("Antwort", anfrage())
 
-        val body = gesendet()
+        val body = sentBody()
         assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
         assertEquals(2048, body.getInt("max_tokens"))
     }
@@ -98,7 +98,7 @@ class LlmClientTest {
 
         anfrage()
 
-        val body = gesendet()
+        val body = sentBody()
         assertEquals("low", body.getJSONObject("output_config").getString("effort"))
         assertTrue(body.getInt("max_tokens") > 2048)
     }
@@ -110,7 +110,7 @@ class LlmClientTest {
 
         assertEquals("Antwort", anfrage())
 
-        val body = gesendet()
+        val body = sentBody()
         assertEquals("gpt-6-luna", body.getString("model"))
         assertEquals(2048, body.getInt("max_completion_tokens"))
         assertFalse(body.has("max_tokens"))
@@ -121,7 +121,7 @@ class LlmClientTest {
         nutze(ProviderSettings.PROVIDER_ANTHROPIC, "claude-sonnet-5")
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
 
-        assertTrue(fehler().contains("Zeitüberschreitung"))
+        assertTrue(errorMessage().contains("Zeitüberschreitung"))
     }
 
     @Test
@@ -129,6 +129,6 @@ class LlmClientTest {
         nutze(ProviderSettings.PROVIDER_ANTHROPIC, "claude-sonnet-5")
         server.enqueue(anthropic("{\"halb\":", stopReason = "max_tokens"))
 
-        assertTrue(fehler().contains("abgeschnitten"))
+        assertTrue(errorMessage().contains("abgeschnitten"))
     }
 }

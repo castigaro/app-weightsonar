@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.appsonar.common.llm.ProviderSettings
+import com.appsonar.common.llm.ModelSet
 import com.appsonar.common.llm.ProviderSettingsController
 import com.appsonar.weightsonar.analysis.NutritionCalc
 import com.appsonar.weightsonar.api.ActivityEstimateApi
@@ -35,7 +36,7 @@ class SettingsActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        ProviderSettingsController(this, binding.providerSettings)
+        ProviderSettingsController(this, binding.providerSettings, ModelSet.AKTUELL)
 
         catalogAdapter = TwoLineAdapter(
             onClick = { entry -> showCatalogDialog(entry) },

@@ -1,7 +1,9 @@
 package com.appsonar.weightsonar.api
 
 import android.content.Context
+import com.appsonar.common.llm.LlmRequestParams
 import com.appsonar.common.llm.ModelPricing
+import com.appsonar.common.llm.ModelSet
 import com.appsonar.common.llm.ProviderSettings
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -21,12 +23,20 @@ object LlmClient {
 
     private val JSON = "application/json".toMediaType()
 
-    private val client = OkHttpClient.Builder()
+    /** Obergrenze der sichtbaren Antwort; Denkphase regelt [LlmRequestParams]. */
+    private const val MAX_TOKENS = 2048
+
+    /** Für Tests ersetzbar (kurze Zeitlimits). */
+    internal var client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
     class ApiException(message: String) : IOException(message)
+
+    /** Für Tests überschreibbar (MockWebServer statt echter Anbieter-URLs). */
+    internal var anthropicUrl = "https://api.anthropic.com/v1/messages"
+    internal var openAiUrl = "https://api.openai.com/v1/chat/completions"
 
     fun request(
         context: Context,
@@ -34,14 +44,29 @@ object LlmClient {
         userText: String,
         imageBase64: String? = null,
     ): String {
-        val config = ProviderSettings.activeConfig(context)
+        val config = ProviderSettings.activeConfig(context, ModelSet.AKTUELL)
             ?: throw ApiException("Kein aktiver API-Key — in den Einstellungen hinterlegen oder aktivieren.")
-        return if (config.provider == ProviderSettings.PROVIDER_OPENAI) {
-            requestOpenAi(context, config, systemPrompt, userText, imageBase64)
-        } else {
-            requestAnthropic(context, config, systemPrompt, userText, imageBase64)
+        return try {
+            if (config.provider == ProviderSettings.PROVIDER_OPENAI) {
+                requestOpenAi(context, config, systemPrompt, userText, imageBase64)
+            } else {
+                requestAnthropic(context, config, systemPrompt, userText, imageBase64)
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            throw netzfehler(e)
         }
     }
+
+    /** Netzfehler im Klartext — die Oberfläche zeigt die Meldung direkt an. */
+    private fun netzfehler(e: IOException) = ApiException(
+        when (e) {
+            is java.net.UnknownHostException -> "Keine Internetverbindung — der KI-Dienst ist nicht erreichbar."
+            is java.net.SocketTimeoutException -> "Die KI hat nicht rechtzeitig geantwortet (Zeitüberschreitung)."
+            else -> "Die Verbindung zum KI-Dienst ist abgebrochen."
+        },
+    )
 
     private fun trackCost(
         context: Context,
@@ -79,7 +104,7 @@ object LlmClient {
 
         val body = JSONObject().apply {
             put("model", config.model)
-            put("max_tokens", 2048)
+            LlmRequestParams.applyAnthropic(this, config.model, MAX_TOKENS)
             put("system", systemPrompt)
             put("messages", JSONArray().put(JSONObject().apply {
                 put("role", "user")
@@ -88,7 +113,7 @@ object LlmClient {
         }
 
         val request = Request.Builder()
-            .url("https://api.anthropic.com/v1/messages")
+            .url(anthropicUrl)
             .header("x-api-key", config.apiKey)
             .header("anthropic-version", "2023-06-01")
             .post(body.toString().toRequestBody(JSON))
@@ -109,6 +134,9 @@ object LlmClient {
             }
             if (json.optString("stop_reason") == "refusal") {
                 throw ApiException("Die Anfrage wurde vom Modell abgelehnt.")
+            }
+            if (json.optString("stop_reason") == "max_tokens") {
+                throw ApiException("Antwort abgeschnitten (Token-Limit erreicht).")
             }
             val contentArr = json.getJSONArray("content")
             for (i in 0 until contentArr.length()) {
@@ -144,7 +172,7 @@ object LlmClient {
 
         val body = JSONObject().apply {
             put("model", config.model)
-            put("max_tokens", 2048)
+            LlmRequestParams.applyOpenAi(this, config.model, MAX_TOKENS)
             put("messages", JSONArray()
                 .put(JSONObject().apply {
                     put("role", "system")
@@ -158,7 +186,7 @@ object LlmClient {
         }
 
         val request = Request.Builder()
-            .url("https://api.openai.com/v1/chat/completions")
+            .url(openAiUrl)
             .header("Authorization", "Bearer ${config.apiKey}")
             .post(body.toString().toRequestBody(JSON))
             .build()
@@ -176,8 +204,14 @@ object LlmClient {
                     outputTokens = usage.optLong("completion_tokens", 0L),
                 )
             }
-            return json.getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content").trim()
+            val choice = json.getJSONArray("choices").getJSONObject(0)
+            if (choice.optString("finish_reason") == "length") {
+                throw ApiException("Antwort abgeschnitten (Token-Limit erreicht).")
+            }
+            val message = choice.getJSONObject("message")
+            val text = if (message.isNull("content")) "" else message.getString("content").trim()
+            if (text.isEmpty()) throw ApiException("Leere Antwort vom Modell.")
+            return text
         }
     }
 
